@@ -4,6 +4,7 @@ import asyncio
 import json
 import subprocess
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -361,6 +362,15 @@ async def test_e2e_all_three_scenarios_and_invariants(scenario_idx: int) -> None
         assert rec.verification_status == VerificationStatus.PENDING
         assert rec.origin in ("AI_GENERATED", "DETERMINISTIC_COMPUTATION", "HUMAN_ENTERED")
         assert 1 <= rec.priority <= 5
+        # Confidence is never a constant: none for deterministic items, the assessment's
+        # own confidence for AI-written ones.
+        if rec.origin == "DETERMINISTIC_COMPUTATION":
+            assert rec.confidence is None
+        else:
+            assessment_out = next(
+                o for o in persisted_outputs if o.agent == AgentName.DISASTER_ASSESSMENT
+            )
+            assert rec.confidence == assessment_out.payload["confidence"]
 
     # Invariant 2: No resource over-commitment & operational DB state never mutated
     alloc_sums_by_res: dict[uuid.UUID, int] = {}
@@ -731,12 +741,12 @@ async def test_fault_row9_whole_run_budget_timeout_marks_partial() -> None:
     event, reports, hazards = _build_scenario_orm_objects(sc)
     mock_db, _ = _make_mock_db_for_scenario(event, reports, hazards, [])
 
-    async def slow_graph_invoke(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    async def slow_graph_stream(*args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
         await asyncio.sleep(0.5)
-        return {}
+        yield {}
 
     mock_compiled = MagicMock()
-    mock_compiled.ainvoke = AsyncMock(side_effect=slow_graph_invoke)
+    mock_compiled.astream = slow_graph_stream
 
     with (
         patch.object(settings, "RUN_TOTAL_TIMEOUT_S", 0.02),
