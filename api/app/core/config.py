@@ -46,7 +46,8 @@ class Settings(BaseSettings):
     # --- llm ---
     LLM_BACKEND: str = "fake"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash"
+    GEMINI_FALLBACK_MODEL: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
     LLM_TIMEOUT_S: int = 25
@@ -74,13 +75,13 @@ class Settings(BaseSettings):
     DEFAULT_HOSPITAL_SEARCH_RADIUS_M: int = 15000
 
     # --- orchestration ---
-    RUN_TOTAL_TIMEOUT_S: int = 120
+    RUN_TOTAL_TIMEOUT_S: int = 180
     AGENT_TIMEOUT_ASSESSMENT_S: int = 30
     AGENT_TIMEOUT_PLANNING_S: int = 30
     AGENT_TIMEOUT_EVACUATION_S: int = 20
     AGENT_TIMEOUT_FACILITY_S: int = 10
     AGENT_TIMEOUT_RESOURCE_S: int = 20
-    AGENT_TIMEOUT_SYNTHESIS_S: int = 20
+    AGENT_TIMEOUT_SYNTHESIS_S: int = 45
     AGENT_TIMEOUT_CITIZEN_S: int = 15
     ASSESSMENT_CONFIDENCE_FLOOR: float = 0.5
 

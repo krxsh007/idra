@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -19,6 +20,22 @@ from app.schemas.agents.synthesis import (
 logger = structlog.get_logger(__name__)
 
 PROMPT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "llm" / "prompts" / "synthesis.md"
+
+
+def _ends_with_name_prefix(phrase: str, allowed_name: str) -> bool:
+    """True if `phrase` ends with the leading words of `allowed_name` (at least two).
+
+    The facility regex also captures capitalised words before a name ("Dispatch Guindy
+    Higher Secondary School"), and models often drop a trailing word ("... Camp").
+    Anchoring on the name's first word keeps invented names ("Adyar Higher Secondary
+    School") rejected.
+    """
+    phrase_words = phrase.lower().split()
+    name_words = allowed_name.lower().split()
+    for k in range(min(len(phrase_words), len(name_words)), 1, -1):
+        if phrase_words[-k:] == name_words[:k]:
+            return True
+    return False
 
 
 class SynthesisAgent(BaseAgent[SynthesisInput, SynthesisOutput]):
@@ -180,7 +197,9 @@ class SynthesisAgent(BaseAgent[SynthesisInput, SynthesisOutput]):
             if len(cleaned) < 5:
                 continue
             is_valid = any(
-                cleaned.lower() in allowed.lower() or allowed.lower() in cleaned.lower()
+                cleaned.lower() in allowed.lower()
+                or allowed.lower() in cleaned.lower()
+                or _ends_with_name_prefix(cleaned, allowed)
                 for allowed in allowed_facility_names
             )
             if not is_valid and allowed_facility_names:
@@ -246,12 +265,17 @@ class SynthesisAgent(BaseAgent[SynthesisInput, SynthesisOutput]):
                 .replace("{conflicts_json}", json.dumps(conflicts_noted, indent=2))
             )
 
-            # Try up to 2 attempts (1 initial + 1 repair regeneration)
+            # Try up to 2 attempts (1 initial + 1 repair regeneration), within the LLM budget
+            # so a slow provider still leaves time to return the deterministic baseline.
+            deadline = asyncio.get_running_loop().time() + ctx.llm_budget_s
             for attempt in range(2):
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    break
                 try:
-                    res: SynthesisOutput = await ctx.llm.structured(
-                        prompt=prompt,
-                        response_schema=SynthesisOutput,
+                    res: SynthesisOutput = await asyncio.wait_for(
+                        ctx.llm.structured(prompt=prompt, response_schema=SynthesisOutput),
+                        timeout=remaining,
                     )
                     if res and len(res.recommendations) > 0:
                         # Enforce priority locking from deterministic mapping
